@@ -1,16 +1,36 @@
 import { ApFlagId } from '@activepieces/shared';
 import { t } from 'i18next';
-import { Cpu, HardDrive, MemoryStick, Package } from 'lucide-react';
-import React from 'react';
+import {
+  Cpu,
+  HardDrive,
+  MemoryStick,
+  Package,
+  ShieldAlert,
+} from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import semver from 'semver';
 
 import { CenteredPage } from '@/app/components/centered-page';
-import { healthQueries } from '@/features/platform-admin';
+import { NotificationDot } from '@/components/custom/notification-dot';
+import { Separator } from '@/components/ui/separator';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import {
+  healthQueries,
+  useSecurityAdvisoryStore,
+  useUnseenSecurityAdvisories,
+} from '@/features/platform-admin';
 import { flagsHooks } from '@/hooks/flags-hooks';
 
+import { AdvisoryItem } from './advisory-item';
 import { CheckItem } from './check-item';
 
 export default function SettingsHealthPage() {
+  const location = useLocation();
+  const requestedTab =
+    (location.state as { tab?: string } | null)?.tab === 'security'
+      ? 'security'
+      : 'system';
   const { data: currentVersion } = flagsHooks.useFlag<string>(
     ApFlagId.CURRENT_VERSION,
   );
@@ -18,11 +38,35 @@ export default function SettingsHealthPage() {
     ApFlagId.LATEST_VERSION,
   );
   const { data: systemHealth, isPending } = healthQueries.useSystemHealth();
+  const { data: advisories, isPending: advisoriesPending } =
+    healthQueries.useSecurityAdvisories({ showErrorDialog: true });
 
   const isVersionUpToDate = React.useMemo(() => {
     if (!currentVersion || !latestVersion) return false;
     return semver.gte(currentVersion, latestVersion);
   }, [currentVersion, latestVersion]);
+
+  const advisoryList = advisories?.advisories ?? [];
+  const showPartialNote = advisories?.partial === true;
+  const unseen = useUnseenSecurityAdvisories();
+  const markSeen = useSecurityAdvisoryStore((s) => s.markSeen);
+
+  const [activeTab, setActiveTab] = useState<string>(requestedTab);
+
+  const criticalIdsKey = React.useMemo(
+    () =>
+      (advisories?.advisories ?? [])
+        .filter((a) => a.severity === 'high' || a.severity === 'critical')
+        .map((a) => a.id)
+        .sort()
+        .join('|'),
+    [advisories],
+  );
+
+  useEffect(() => {
+    if (activeTab !== 'security' || !criticalIdsKey) return;
+    markSeen(criticalIdsKey.split('|'));
+  }, [activeTab, criticalIdsKey, markSeen]);
 
   const technicalChecks = [
     {
@@ -128,23 +172,80 @@ export default function SettingsHealthPage() {
 
   return (
     <CenteredPage
-      title={t('System Health Status')}
+      title={t('System Health')}
       description={t('Check the status of your platform and its components')}
     >
-      <div className="flex flex-col gap-4">
-        {technicalChecks.map((check) => (
-          <CheckItem
-            key={check.id}
-            id={check.id}
-            title={check.title}
-            isChecked={check.isChecked ?? false}
-            message={check.message}
-            loading={check.loading ?? false}
-            link={check.link}
-            icon={check.icon}
-          />
-        ))}
-      </div>
+      <Tabs key={location.key} value={activeTab} onValueChange={setActiveTab}>
+        <div className="border-b">
+          <TabsList variant="outline">
+            <TabsTrigger value="system" variant="outline" className="pb-3">
+              {t('System Status')}
+            </TabsTrigger>
+            <Separator
+              orientation="vertical"
+              className="mx-2 h-5 self-center mb-2"
+            />
+            <TabsTrigger value="security" variant="outline" className="pb-3">
+              {t('Security Issues')}
+              {unseen.length > 0 && (
+                <NotificationDot className="ml-1.5" count={unseen.length} />
+              )}
+            </TabsTrigger>
+          </TabsList>
+        </div>
+
+        <TabsContent value="security" className="mt-4 pb-6" tabIndex={-1}>
+          <div className="flex flex-col gap-4">
+            {showPartialNote && (
+              <p className="text-xs text-muted-foreground">
+                {t(
+                  'Some advisory sources are unavailable; the list may be incomplete.',
+                )}
+              </p>
+            )}
+            {advisoriesPending ? (
+              <CheckItem
+                id="security-advisories"
+                title={t('Security advisories')}
+                icon={<ShieldAlert />}
+                isChecked={false}
+                message={''}
+                loading={true}
+              />
+            ) : advisoryList.length === 0 ? (
+              <CheckItem
+                id="security-advisories"
+                title={t('Security advisories')}
+                icon={<ShieldAlert />}
+                isChecked={true}
+                message={t('No advisories affect your version.')}
+                loading={false}
+              />
+            ) : (
+              advisoryList.map((advisory) => (
+                <AdvisoryItem key={advisory.id} advisory={advisory} />
+              ))
+            )}
+          </div>
+        </TabsContent>
+
+        <TabsContent value="system" className="mt-4 pb-6" tabIndex={-1}>
+          <div className="flex flex-col gap-4">
+            {technicalChecks.map((check) => (
+              <CheckItem
+                key={check.id}
+                id={check.id}
+                title={check.title}
+                isChecked={check.isChecked ?? false}
+                message={check.message}
+                loading={check.loading ?? false}
+                link={check.link}
+                icon={check.icon}
+              />
+            ))}
+          </div>
+        </TabsContent>
+      </Tabs>
     </CenteredPage>
   );
 }
