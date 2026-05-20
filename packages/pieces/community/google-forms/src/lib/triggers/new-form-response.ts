@@ -86,7 +86,7 @@ export const newResponse = createTrigger({
 const polling: Polling<AppConnectionValueForAuthProperty<typeof googleFormsAuth>, { form_id: string }> = {
   strategy: DedupeStrategy.TIMEBASED,
   items: async ({ auth, propsValue, lastFetchEpochMS }) => {
-    const items = await getResponse(
+    const items = await getResponses(
       auth,
       propsValue.form_id,
       lastFetchEpochMS === 0 ? null : dayjs(lastFetchEpochMS).toISOString()
@@ -105,32 +105,40 @@ const polling: Polling<AppConnectionValueForAuthProperty<typeof googleFormsAuth>
   },
 };
 
-const getResponse = async (
+const getResponses = async (
   authentication: GoogleFormsAuthValue,
   form_id: string,
   startDate: string | null
-) => {
-  let filter = {};
-  if (startDate) {
-    filter = {
-      filter: 'timestamp > ' + startDate,
-    };
-  }
+): Promise<{ lastSubmittedTime: string }[]> => {
   const accessToken = await getAccessToken(authentication);
-  const response = await httpClient.sendRequest<{
-    responses: { lastSubmittedTime: string }[];
-  }>({
-    url: `https://forms.googleapis.com/v1/forms/${form_id}/responses`,
-    method: HttpMethod.GET,
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-    },
-    queryParams: filter,
-  });
+  const collected: { lastSubmittedTime: string }[] = [];
+  let pageToken: string | undefined = undefined;
 
-  const formResponses = response.body.responses;
-  if (formResponses && Array.isArray(formResponses)) {
-    return formResponses;
-  }
-  return [];
+  do {
+    const queryParams: Record<string, string> = { pageSize: '1000' };
+    if (startDate) {
+      queryParams['filter'] = 'timestamp > ' + startDate;
+    }
+    if (pageToken) {
+      queryParams['pageToken'] = pageToken;
+    }
+
+    const response = await httpClient.sendRequest<{
+      responses?: { lastSubmittedTime: string }[];
+      nextPageToken?: string;
+    }>({
+      url: `https://forms.googleapis.com/v1/forms/${form_id}/responses`,
+      method: HttpMethod.GET,
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+      },
+      queryParams,
+    });
+
+    const batch = Array.isArray(response.body.responses) ? response.body.responses : [];
+    for (const item of batch) collected.push(item);
+    pageToken = response.body.nextPageToken;
+  } while (pageToken);
+
+  return collected;
 };
