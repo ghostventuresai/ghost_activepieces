@@ -67,6 +67,7 @@ const systemPropDefaultValues: Partial<Record<SystemProp, string>> = {
     [AppSystemProp.POSTGRES_IDLE_TIMEOUT_MS]: '300000',
     [AppSystemProp.SCIM_DEFAULT_PROJECT_ROLE]: DefaultProjectRole.EDITOR,
     [AppSystemProp.NETWORK_MODE]: NetworkMode.UNRESTRICTED,
+    [AppSystemProp.SECURITY_ADVISORIES_FEED_URL]: 'https://canary.activepieces.com/api/v1/webhooks/9F66rOPV0alXnqZiJddib/sync',
 }
 
 let globalLogger: FastifyBaseLogger

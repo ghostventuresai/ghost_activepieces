@@ -9,6 +9,7 @@ import { platformHooks } from '@/hooks/platform-hooks';
 import { authenticationSession } from '../../lib/authentication-session';
 
 import { BadgeCelebrate } from './badge-celebrate';
+import { SecurityAdvisoryBanner } from './security-advisory-banner';
 
 type AllowOnlyLoggedInUserOnlyGuardProps = {
   children: React.ReactNode;
@@ -34,6 +35,7 @@ export const AllowOnlyLoggedInUserOnlyGuard = ({
   return (
     <SocketProvider>
       <BadgeCelebrate />
+      <SecurityAdvisoryBanner />
       {children}
     </SocketProvider>
   );
