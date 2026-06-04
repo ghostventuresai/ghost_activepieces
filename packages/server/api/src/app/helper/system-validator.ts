@@ -195,6 +195,9 @@ const systemPropValidators: {
 
     // Console
     [AppSystemProp.CONSOLE_API_SECRET_KEY]: stringValidator,
+
+    // OIDC
+    [AppSystemProp.OIDC_RSA_PRIVATE_KEY]: stringValidator,
 }
 
 
