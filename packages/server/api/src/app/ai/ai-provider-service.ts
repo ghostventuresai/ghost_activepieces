@@ -19,13 +19,17 @@ import { In } from 'typeorm'
 import { repoFactory } from '../core/db/repo-factory'
 import { openRouterApi } from '../ee/platform/platform-plan/openrouter/openrouter-api'
 import { platformPlanService } from '../ee/platform/platform-plan/platform-plan.service'
+import { projectLimitsService } from '../ee/projects/project-plan/project-plan.service'
 import { flagService } from '../flags/flag.service'
+
 import { encryptUtils } from '../helper/encryption'
 import { rejectedPromiseHandler } from '../helper/promise-handler'
 import { SystemJobName } from '../helper/system-jobs/common'
 import { systemJobsSchedule } from '../helper/system-jobs/system-job'
 import { AIProviderEntity, AIProviderSchema } from './ai-provider-entity'
 import { aiProviders } from './providers'
+
+import { aiUtils } from './ai-utils'
 
 const aiProviderRepo = repoFactory<AIProviderSchema>(AIProviderEntity)
 
@@ -286,7 +290,16 @@ export const aiProviderService = (log: FastifyBaseLogger) => ({
 
         return result
     },
+
+    async reportUsage({ platformId, projectId, usage }: { platformId: string, projectId: string, usage: { inputTokens: number, outputTokens: number } }): Promise<void> {
+        if (!flagService(log).aiCreditsEnabled()) {
+            return
+        }
+        const credits = aiUtils.calculateCredits(usage)
+        await projectLimitsService(log).incrementAiUsage(projectId, credits)
+    },
 })
+
 
 type GetOrCreateActivepiecesConfigResponse = {
     platformId: PlatformId

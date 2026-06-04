@@ -5,7 +5,7 @@ import {
 import { ModelMessage, generateText, stepCountIs } from 'ai';
 import { AIProviderName, getEffectiveProviderAndModel, spreadIfDefined } from '@activepieces/shared';
 import { aiProps } from '../../common/props';
-import { createAIModel } from '../../common/ai-sdk';
+import { createAIModel, reportUsage } from '../../common/ai-sdk';
 import { buildWebSearchOptionsProperty, buildWebSearchConfig, WebSearchOptions } from '../../common/web-search';
 
 export const askAI = createAction({
@@ -18,6 +18,10 @@ export const askAI = createAction({
     prompt: Property.LongText({
       displayName: 'Prompt',
       required: true,
+    }),
+    systemPrompt: Property.LongText({
+      displayName: 'System Prompt',
+      required: false,
     }),
     conversationKey: Property.ShortText({
       displayName: 'Conversation Key',
@@ -51,23 +55,22 @@ export const askAI = createAction({
     ),
   },
   async run(context) {
-    const provider = context.propsValue.provider;
-    const modelId = context.propsValue.model;
+    const { provider, model: modelId, prompt, systemPrompt, creativity, maxOutputTokens, webSearch, webSearchOptions, conversationKey } = context.propsValue;
     const storage = context.store;
-    const webSearchEnabled = !!context.propsValue.webSearch;
-    const webSearchOptions = (context.propsValue.webSearchOptions ?? {}) as WebSearchOptions;
+    const webSearchEnabled = !!webSearch;
 
     const { tools: webSearchTools, providerOptions } = buildWebSearchConfig({
-      provider,
+      provider: provider as string,
       model: modelId,
       webSearchEnabled,
-      webSearchOptions,
+      webSearchOptions: (webSearchOptions ?? {}) as WebSearchOptions,
     });
 
     const { provider: effectiveProvider } = getEffectiveProviderAndModel({
       provider: provider as AIProviderName,
       model: modelId,
     });
+
     const model = await createAIModel({
       provider: provider as AIProviderName,
       modelId,
@@ -79,16 +82,13 @@ export const askAI = createAction({
       ...spreadIfDefined('openaiResponsesModel', webSearchEnabled && effectiveProvider === AIProviderName.OPENAI ? true : undefined),
     });
 
-    const conversationKey = context.propsValue.conversationKey
-      ? `ask-ai-conversation:${context.propsValue.conversationKey}`
+    const conversationId = conversationKey
+      ? `ask-ai-conversation:${conversationKey}`
       : null;
 
-    let conversation = null;
-    if (conversationKey) {
-      conversation = (await storage.get<ModelMessage[]>(conversationKey)) ?? [];
-      if (!conversation) {
-        await storage.put(conversationKey, { messages: [] });
-      }
+    let conversation: ModelMessage[] | null = null;
+    if (conversationId) {
+      conversation = (await storage.get<ModelMessage[]>(conversationId)) ?? [];
     }
 
     const stopWhen = webSearchTools
@@ -101,34 +101,48 @@ export const askAI = createAction({
         ...(conversation ?? []),
         {
           role: 'user',
-          content: context.propsValue.prompt,
+          content: prompt,
         },
       ],
-      maxOutputTokens: context.propsValue.maxOutputTokens,
-      temperature: (context.propsValue.creativity ?? 100) / 100,
+      system: systemPrompt,
+      maxOutputTokens,
+      temperature: (creativity ?? 100) / 100,
       tools: webSearchTools,
       stopWhen,
       providerOptions,
     });
 
-    conversation?.push({
-      role: 'user',
-      content: context.propsValue.prompt,
-    });
-
-    conversation?.push({
-      role: 'assistant',
-      content: response.text ?? '',
-    });
-
-    if (conversationKey) {
-      await storage.put(conversationKey, conversation);
+    if (provider === AIProviderName.ACTIVEPIECES) {
+      await reportUsage({
+        engineToken: context.server.token,
+        apiUrl: context.server.apiUrl,
+        usage: {
+          inputTokens: response.usage.inputTokens,
+          outputTokens: response.usage.outputTokens,
+        },
+      }).catch(err => {
+        console.error('Failed to report AI usage', err)
+      })
     }
 
-    const includeSources = webSearchTools && webSearchOptions.includeSources;
-    if (includeSources) {
-      return { text: response.text, sources: response.sources };
+    if (conversationId && conversation) {
+      conversation.push({
+        role: 'user',
+        content: prompt,
+      });
+
+      conversation.push({
+        role: 'assistant',
+        content: response.text ?? '',
+      });
+
+      await storage.put(conversationId, conversation);
     }
-    return response.text;
+
+    const includeSources = webSearchTools && (webSearchOptions as any).includeSources;
+    if (includeSources && 'sources' in response) {
+      return { text: response.text, sources: (response as any).sources };
+    }
+    return response.text ?? '';
   },
 });
