@@ -36,6 +36,7 @@ export function ChatBottomBar({
   onModelChange,
   lastAssistantMessage,
   lastMessageId,
+  placeholder,
 }: ChatBottomBarProps) {
   const pendingPlanPart = useChatStoreContext((s) =>
     chatStoreSelectors.pendingPlanApproval({
@@ -149,7 +150,7 @@ export function ChatBottomBar({
         isStreaming={isStreaming}
         onSend={onSend}
         onStop={onStop}
-        placeholder={t('Reply...')}
+        placeholder={placeholder ?? t('Reply...')}
         rightActions={
           <ChatModelSelector
             selectedModel={selectedModel}
@@ -221,4 +222,5 @@ type ChatBottomBarProps = {
   onModelChange: (modelId: string) => void;
   lastAssistantMessage: ChatUIMessage | undefined;
   lastMessageId: string | undefined;
+  placeholder?: string;
 };
